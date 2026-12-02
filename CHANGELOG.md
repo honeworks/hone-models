@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 First release. Design: [0001 initial design](design/changes/0001-initial-design.md),
 [0002 replay entry point and spans from other recorders](design/changes/0002-replay-entry-point-and-foreign-spans.md),
 [0003 examples set and a scriptable FakeOllama](design/changes/0003-examples-and-scriptable-fake-ollama.md).
@@ -197,3 +199,6 @@ First release. Design: [0001 initial design](design/changes/0001-initial-design.
 - `hone.models.cost_usd` is recorded when a reply omits a token count whose price is 0 (Jev reports
   input tokens only).
 - `hone-models calls list` never shortens span ids in narrow terminals (they are what `calls show` takes).
+
+[Unreleased]: https://github.com/honeworks/hone-models/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/honeworks/hone-models/releases/tag/v0.1.0

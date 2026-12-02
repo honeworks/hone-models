@@ -49,12 +49,6 @@ records every call so you can see and replay what happened.
 ```bash
 pip install hone-models        # or: uv add hone-models
 ```
-Until it is on PyPI, install it from GitHub:
-```bash
-pip install "git+https://github.com/honeworks/hone-models"
-pip install "hone-models[cli] @ git+https://github.com/honeworks/hone-models"   # with an extra
-```
-
 The core needs only pydantic and httpx. Optional extras:
 
 | Extra | Adds | Needs |

@@ -1,19 +1,53 @@
+# Publishes a release of a version tag: the package on PyPI, then a GitHub release whose notes are
+# the version's CHANGELOG.md section. tag.yml creates the tag when a release pull request is merged
+# and starts this workflow on it (design/versioning.md); pushing a tag by hand works too.
+# Started by hand on a branch it is a rehearsal: CI runs and the package is built and checked, but
+# nothing is published.
 name: Release
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
 permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }   # never two at once, never cut short
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
   build:
+    needs: verify
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
       - run: uv build
+      - name: The package carries the tag's version
+        id: v
+        env: { REF_TYPE: "${{ github.ref_type }}", REF_NAME: "${{ github.ref_name }}" }
+        run: |
+          wheel=$(echo dist/*.whl); built=$(basename "$wheel" | cut -d- -f2)   # name-version-...whl
+          if [ "$REF_TYPE" != tag ]; then
+            echo "Rehearsal: built $built, publishing nothing."
+            { echo "version=$built"; echo "publish=false"; echo "prerelease=false"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="${REF_NAME#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$'; then
+            echo "::error::'$REF_NAME' is not a version tag such as v1.2.3 or v1.2.3-rc.1"; exit 1
+          fi
+          if [ "$(scripts/changelog.sh pep440 "$version")" != "$built" ]; then
+            echo "::error::The tag says $version but the package was built as $built."; exit 1
+          fi
+          case "$version" in *-*) prerelease=true ;; *) prerelease=false; scripts/changelog.sh notes "$version" >/dev/null ;; esac
+          { echo "version=$version"; echo "publish=true"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with: { name: dist, path: dist/ }
   publish:
     needs: build
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: pypi
     permissions: { id-token: write }      # PyPI trusted publishing; no API token stored
@@ -21,3 +55,21 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { name: dist, path: dist/ }
       - uses: pypa/gh-action-pypi-publish@release/v1
+  github-release:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: dist, path: dist/ }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          flags=(--title "hone-models $VERSION" --verify-tag)
+          if scripts/changelog.sh notes "$VERSION" > notes.md 2>/dev/null; then flags+=(--notes-file notes.md); else flags+=(--generate-notes); fi
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* "${flags[@]}"

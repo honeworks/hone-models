@@ -1,0 +1,43 @@
+# Asks every pull request that changes what users get to say so in
+# CHANGELOG.md, under "## [Unreleased]". The entries become the release
+# notes, and their headings decide the next version (design/versioning.md).
+# A change nobody can notice, such as a refactor or a test, gets the
+# "no-changelog" label instead.
+name: Changelog
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  entry:
+    name: Changelog entry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: User-facing changes come with an entry
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE"...HEAD)
+          shipped=$(printf '%s\n' "$changed" | grep -E '^(src/|pyproject\.toml)' || true)
+          if [ -z "$shipped" ]; then
+            echo "Nothing that ships changed."
+            exit 0
+          fi
+          if printf '%s\n' "$changed" | grep -qx CHANGELOG.md; then
+            echo "CHANGELOG.md is updated."
+            exit 0
+          fi
+          echo "::error::This pull request changes what ships but not CHANGELOG.md:"
+          printf '%s\n' "$shipped" | sed 's/^/  /'
+          echo "Add an entry under '## [Unreleased]' (Added, Changed, Deprecated, Removed, Fixed or Security),"
+          echo "or add the 'no-changelog' label if no user can notice the change."
+          exit 1

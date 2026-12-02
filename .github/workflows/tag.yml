@@ -1,0 +1,90 @@
+# Turns a merged release pull request into a release.
+#
+# A release pull request is titled "Release v0.2.0". It renames the
+# "## [Unreleased]" section of CHANGELOG.md to "## [0.2.0] - <date>" and
+# bumps the version in any file that holds one. When it reaches main, this
+# workflow checks that everything agrees, tags the merge commit v0.2.0 and
+# starts release.yml on the tag. Any other commit releases nothing.
+# design/versioning.md explains the process.
+name: Tag
+
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+env:
+  # Files that hold the version as `version = "X.Y.Z"` or `__version__ = "X.Y.Z"`.
+  # Empty: the tag is the only place the version is written.
+  VERSION_FILES: "src/hone_models/__init__.py"
+
+jobs:
+  tag:
+    name: Tag a new version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # to create the tag
+      actions: write # to start the release workflow
+      pull-requests: read # to read the merged pull request's title
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every tag, to compare with
+      - name: Check the release
+        id: v
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(scripts/changelog.sh latest)
+          if [ -z "$version" ]; then
+            echo "The changelog has no released version yet; nothing to do."
+            exit 0
+          fi
+          # Only a release pull request releases: the title of the pull request
+          # this commit merged, or a line of its message (a squash merge of one
+          # commit may keep that commit's message instead of the title).
+          title=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].title // ""')
+          if ! printf '%s\n%s\n' "$title" "$MESSAGE" | awk -v want="Release v$version" '$0 == want || index($0, want " ") == 1 { found = 1 } END { exit !found }'; then
+            echo "This is not the merge of 'Release v$version'; nothing to do."
+            exit 0
+          fi
+          if git rev-parse --quiet --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already tagged; nothing to do."
+            exit 0
+          fi
+          # A typo such as 0.1.0 after 0.2.0 would otherwise be published.
+          # "~" makes sort -V put 0.2.0-rc.1 before 0.2.0, as semantic versioning does.
+          newest=$(git tag --list 'v[0-9]*' | sed 's/^v//; s/-/~/' | sort -V | tail -n 1)
+          if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "${version/-/\~}" | sort -V | tail -n 1)" != "${version/-/\~}" ]; then
+            echo "::error::The changelog's newest version $version is lower than the newest tag v$newest."
+            exit 1
+          fi
+          python_version=$(scripts/changelog.sh pep440 "$version")
+          for file in $VERSION_FILES; do
+            if ! grep -Eq "^(__version__|version) = \"$python_version\"" "$file"; then
+              echo "::error::$file does not hold version $python_version."
+              exit 1
+            fi
+          done
+          scripts/changelog.sh notes "$version" >/dev/null # fails if the section is empty
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Tag and start the release
+        if: steps.v.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.v.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+          # A tag created with this run's token does not start other
+          # workflows (GitHub's guard against loops), so start it by name.
+          gh workflow run release.yml --ref "$TAG"
+          echo "Tagged $GITHUB_SHA as $TAG and started the release."

@@ -27,7 +27,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           changed=$(git diff --name-only "$BASE"...HEAD)
-          shipped=$(printf '%s\n' "$changed" | grep -E '^(src/|pyproject\.toml)' | grep -Ev '(^tests/|/tests?/)' || true)
+          shipped=$(printf '%s\n' "$changed" | grep -E '^(src/|pyproject\.toml)' || true)
           if [ -z "$shipped" ]; then
             echo "Nothing that ships changed."
             exit 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reads CHANGELOG.md for the release workflows. Two questions:
+# Reads CHANGELOG.md for the release workflows. Three questions:
 #
 #   scripts/changelog.sh latest         the newest released version, e.g. 0.2.0
 #                                       (prints nothing if there is none yet)
@@ -44,7 +44,7 @@ notes)
 	;;
 pep440)
 	version="${2:?usage: changelog.sh pep440 VERSION}"
-	printf '%s\n' "$version" | sed -E 's/-alpha\.?([0-9]+)$/a\1/; s/-beta\.?([0-9]+)$/b\1/; s/-rc\.?([0-9]+)$/rc\1/'
+	printf '%s\n' "$version" | sed -E 's/-alpha\.([0-9]+)$/a\1/; s/-beta\.([0-9]+)$/b\1/; s/-rc\.([0-9]+)$/rc\1/'
 	;;
 *)
 	echo "usage: changelog.sh latest | notes VERSION | pep440 VERSION" >&2

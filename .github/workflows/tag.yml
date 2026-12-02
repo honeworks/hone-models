@@ -53,7 +53,7 @@ jobs:
           # this commit merged, or a line of its message (a squash merge of one
           # commit may keep that commit's message instead of the title).
           title=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].title // ""')
-          if ! printf '%s\n%s\n' "$title" "$MESSAGE" | awk -v want="Release v$version" 'index($0, want) == 1 { found = 1 } END { exit !found }'; then
+          if ! printf '%s\n%s\n' "$title" "$MESSAGE" | awk -v want="Release v$version" '$0 == want || index($0, want " ") == 1 { found = 1 } END { exit !found }'; then
             echo "This is not the merge of 'Release v$version'; nothing to do."
             exit 0
           fi
@@ -62,8 +62,9 @@ jobs:
             exit 0
           fi
           # A typo such as 0.1.0 after 0.2.0 would otherwise be published.
-          newest=$(git tag --list 'v[0-9]*' | sed 's/^v//' | sort -V | tail -n 1)
-          if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "$version" | sort -V | tail -n 1)" != "$version" ]; then
+          # "~" makes sort -V put 0.2.0-rc.1 before 0.2.0, as semantic versioning does.
+          newest=$(git tag --list 'v[0-9]*' | sed 's/^v//; s/-/~/' | sort -V | tail -n 1)
+          if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "${version/-/\~}" | sort -V | tail -n 1)" != "${version/-/\~}" ]; then
             echo "::error::The changelog's newest version $version is lower than the newest tag v$newest."
             exit 1
           fi

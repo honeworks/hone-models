@@ -2,7 +2,7 @@
 
 This document says what a version number promises, how the next one is
 chosen, and how a release reaches users. Part 1 is the same in every
-project of this family; part 2 is candlebase's own.
+project of this family; part 2 is this project's own.
 
 ## Part 1: the rules
 
@@ -107,6 +107,8 @@ The tag is the release, and nobody pushes it by hand:
    the version agrees, then tags the merge commit `vX.Y.Z` and starts the
    release workflow. Any other commit to `main` releases nothing, even one
    that edits the changelog's version headings.
+   Where a ruleset protects `v*` tags, the GitHub Actions app needs a
+   bypass for creating them, or `tag.yml` is refused.
 4. **Publish.** `.github/workflows/release.yml` runs all of CI on the tag,
    then publishes every artefact (part 2) and a GitHub release whose notes
    are that version's changelog section.
@@ -116,7 +118,9 @@ The tag is the release, and nobody pushes it by hand:
 
 A published version is never changed or reused. A broken release is fixed
 by the next patch; a dangerous one is also yanked or deprecated on the
-registries.## Part 2: hone-models
+registries.
+
+## Part 2: hone-models
 
 ### What is released
 
